@@ -1,0 +1,307 @@
+package com.smith.read2translate
+
+import android.annotation.SuppressLint
+import android.content.Context
+import android.graphics.Bitmap
+import android.graphics.Canvas
+import android.graphics.Color
+import android.graphics.Paint
+import android.graphics.Rect
+import android.graphics.Typeface
+import android.graphics.drawable.GradientDrawable
+import android.os.Build
+import android.text.Spannable
+import android.text.SpannableString
+import android.text.style.BackgroundColorSpan
+import android.text.style.StyleSpan
+import android.view.Gravity
+import android.view.KeyEvent
+import android.view.MotionEvent
+import android.view.View
+import android.view.WindowInsets
+import android.widget.Button
+import android.widget.FrameLayout
+import android.widget.LinearLayout
+import android.widget.ScrollView
+import android.widget.TextView
+import android.window.OnBackInvokedCallback
+import android.window.OnBackInvokedDispatcher
+import com.smith.read2translate.core.CompleteContext
+import com.smith.read2translate.core.PixelRect
+import com.smith.read2translate.core.placePopup
+import com.smith.read2translate.core.selectionFromDrag
+
+@SuppressLint("ViewConstructor")
+internal class InteractionOverlay(
+    context: Context,
+    private val onReady: () -> Unit,
+    private val onSelect: (PixelRect) -> Unit,
+    private val onCancel: () -> Unit,
+) : FrameLayout(context) {
+    private val paint = Paint(Paint.ANTI_ALIAS_FLAG)
+    private val frameBounds = Rect()
+    private var frame: Bitmap? = null
+    private var card: View? = null
+    private var selectedArea: PixelRect? = null
+    private var safeInsets: WindowInsets? = null
+    private var backCallback: OnBackInvokedCallback? = null
+    private var startX = 0f
+    private var startY = 0f
+    private var border: PixelRect? = null
+    private var selecting = false
+    private var dismissOnUp = false
+
+    init {
+        setWillNotDraw(false)
+        isFocusableInTouchMode = true
+        isMotionEventSplittingEnabled = false
+    }
+
+    override fun onAttachedToWindow() {
+        super.onAttachedToWindow()
+        requestFocus()
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            val callback = OnBackInvokedCallback { onCancel() }
+            findOnBackInvokedDispatcher()?.registerOnBackInvokedCallback(
+                OnBackInvokedDispatcher.PRIORITY_OVERLAY,
+                callback,
+            )
+            backCallback = callback
+        }
+
+        if (isHardwareAccelerated) {
+            viewTreeObserver.registerFrameCommitCallback { post { signalReady() } }
+        } else {
+            postOnAnimation { signalReady() }
+        }
+    }
+
+    private fun signalReady() {
+        if (isAttachedToWindow) onReady()
+    }
+
+    override fun onDetachedFromWindow() {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            backCallback?.let { findOnBackInvokedDispatcher()?.unregisterOnBackInvokedCallback(it) }
+            backCallback = null
+        }
+        super.onDetachedFromWindow()
+    }
+
+    override fun dispatchKeyEvent(event: KeyEvent): Boolean {
+        if (event.keyCode != KeyEvent.KEYCODE_BACK) return super.dispatchKeyEvent(event)
+        if (event.action == KeyEvent.ACTION_UP && !event.isCanceled) onCancel()
+        return true
+    }
+
+    override fun onApplyWindowInsets(insets: WindowInsets): WindowInsets {
+        safeInsets = insets
+        requestLayout()
+        return super.onApplyWindowInsets(insets)
+    }
+
+    fun showFrame(bitmap: Bitmap) {
+        val origin = IntArray(2)
+        getLocationOnScreen(origin)
+        frameBounds.set(-origin[0], -origin[1], bitmap.width - origin[0], bitmap.height - origin[1])
+        frame = bitmap
+        invalidate()
+    }
+
+    fun clearFrame() {
+        frame = null
+        border = null
+        invalidate()
+    }
+
+    fun showResult(area: PixelRect, result: CompleteContext) {
+        val panel = translationCard(result)
+        selectedArea = area
+        card = panel
+        border = null
+        addView(panel, LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT))
+        invalidate()
+    }
+
+    override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
+        super.onMeasure(widthMeasureSpec, heightMeasureSpec)
+        val panel = card ?: return
+        val area = popupArea(measuredWidth, measuredHeight)
+        panel.measure(
+            MeasureSpec.makeMeasureSpec(minOf(context.dp(420), area.width), MeasureSpec.EXACTLY),
+            MeasureSpec.makeMeasureSpec(area.height, MeasureSpec.AT_MOST),
+        )
+    }
+
+    override fun onLayout(changed: Boolean, left: Int, top: Int, right: Int, bottom: Int) {
+        val panel = card ?: return
+        val width = panel.measuredWidth
+        val height = panel.measuredHeight
+        val (x, y) = placePopup(
+            checkNotNull(selectedArea),
+            width,
+            height,
+            popupArea(right - left, bottom - top),
+            context.dp(8),
+        )
+        panel.layout(x, y, x + width, y + height)
+    }
+
+    override fun onDraw(canvas: Canvas) {
+        super.onDraw(canvas)
+        frame?.let { canvas.drawBitmap(it, null, frameBounds, null) }
+
+        val selection = border ?: return
+        paint.style = Paint.Style.STROKE
+        paint.color = Color.WHITE
+        paint.strokeWidth = context.dp(4).toFloat()
+        canvas.drawBorder(selection)
+        paint.color = Color.BLACK
+        paint.strokeWidth = context.dp(2).toFloat()
+        canvas.drawBorder(selection)
+    }
+
+    override fun onTouchEvent(event: MotionEvent): Boolean {
+        if (card != null) {
+            // The card handles its own touches. Keep outside gestures here until they end.
+            when (event.actionMasked) {
+                MotionEvent.ACTION_DOWN -> dismissOnUp = true
+                MotionEvent.ACTION_UP -> {
+                    if (dismissOnUp) performClick()
+                    dismissOnUp = false
+                }
+                MotionEvent.ACTION_CANCEL, MotionEvent.ACTION_POINTER_DOWN -> dismissOnUp = false
+            }
+        } else if (frame != null) {
+            handleSelection(event)
+        }
+        return true
+    }
+
+    override fun performClick(): Boolean {
+        super.performClick()
+        if (card == null) return false
+        post { if (isAttachedToWindow) onCancel() }
+        return true
+    }
+
+    private fun handleSelection(event: MotionEvent) {
+        when (event.actionMasked) {
+            MotionEvent.ACTION_DOWN -> {
+                startX = event.x
+                startY = event.y
+                selecting = true
+            }
+            MotionEvent.ACTION_MOVE -> if (selecting) {
+                val next = selectionAt(event, 1)
+                if (border != next) {
+                    border = next
+                    invalidate()
+                }
+            }
+            MotionEvent.ACTION_UP -> if (selecting) {
+                selecting = false
+                border = null
+                invalidate()
+                selectionAt(event, context.dp(8))?.let(onSelect)
+            }
+            MotionEvent.ACTION_CANCEL, MotionEvent.ACTION_POINTER_DOWN -> {
+                selecting = false
+                border = null
+                invalidate()
+            }
+        }
+    }
+
+    private fun selectionAt(event: MotionEvent, minimum: Int): PixelRect? {
+        val bounds = PixelRect(
+            frameBounds.left.coerceIn(0, width),
+            frameBounds.top.coerceIn(0, height),
+            frameBounds.right.coerceIn(0, width),
+            frameBounds.bottom.coerceIn(0, height),
+        )
+        return selectionFromDrag(startX, startY, event.x, event.y, bounds, minimum)
+    }
+
+    private fun Canvas.drawBorder(area: PixelRect) {
+        drawRect(area.left.toFloat(), area.top.toFloat(), area.right.toFloat(), area.bottom.toFloat(), paint)
+    }
+
+    private fun popupArea(width: Int, height: Int): PixelRect {
+        val insets = safeInsets?.getInsets(
+            WindowInsets.Type.systemBars() or WindowInsets.Type.displayCutout(),
+        )
+        val margin = context.dp(12)
+        val left = (margin + (insets?.left ?: 0)).coerceAtMost(width)
+        val top = (margin + (insets?.top ?: 0)).coerceAtMost(height)
+        return PixelRect(
+            left,
+            top,
+            (width - margin - (insets?.right ?: 0)).coerceAtLeast(left),
+            (height - margin - (insets?.bottom ?: 0)).coerceAtLeast(top),
+        )
+    }
+
+    private fun translationCard(result: CompleteContext): View {
+        val card = LinearLayout(context).apply {
+            orientation = LinearLayout.VERTICAL
+            background = GradientDrawable().apply {
+                setColor(Color.WHITE)
+                setStroke(context.dp(2), Color.BLACK)
+                cornerRadius = context.dp(8).toFloat()
+            }
+            setPadding(context.dp(16), context.dp(4), context.dp(16), context.dp(16))
+            isClickable = true
+        }
+        val header = LinearLayout(context).apply { gravity = Gravity.CENTER_VERTICAL }
+        val heading = textView(context.getString(R.string.sample_translation), 14f, bold = true).apply {
+            isAccessibilityHeading = true
+        }
+        header.addView(heading, LinearLayout.LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f))
+        header.addView(Button(context, null, android.R.attr.borderlessButtonStyle).apply {
+            text = context.getString(R.string.close)
+            isAllCaps = false
+            contentDescription = context.getString(R.string.close_translation)
+            minHeight = context.dp(48)
+            setTextColor(Color.BLACK)
+            setOnClickListener { onCancel() }
+        })
+        card.addView(header, LinearLayout.LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
+
+        val original = SpannableString(result.originalSentence)
+        if (result.targetStart >= 0) {
+            val end = result.targetStart + result.originalTarget.length
+            original.setSpan(StyleSpan(Typeface.BOLD), result.targetStart, end, Spannable.SPAN_EXCLUSIVE_EXCLUSIVE)
+            original.setSpan(
+                BackgroundColorSpan(0xFFE0E0E0.toInt()),
+                result.targetStart,
+                end,
+                Spannable.SPAN_EXCLUSIVE_EXCLUSIVE,
+            )
+        }
+
+        val text = LinearLayout(context).apply { orientation = LinearLayout.VERTICAL }
+        text.addView(textView(result.originalTarget, 18f))
+        text.addView(textView(result.targetTranslation, 24f, bold = true))
+        text.addView(
+            View(context).apply { setBackgroundColor(Color.BLACK) },
+            LinearLayout.LayoutParams(LayoutParams.MATCH_PARENT, context.dp(1)).apply {
+                topMargin = context.dp(12)
+                bottomMargin = context.dp(12)
+            },
+        )
+        text.addView(textView(original, 16f))
+        text.addView(textView(result.sentenceTranslation, 16f).apply { setPadding(0, context.dp(8), 0, 0) })
+        val scroll = ScrollView(context).apply { addView(text) }
+        card.addView(scroll, LinearLayout.LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
+        return card
+    }
+
+    private fun textView(value: CharSequence, size: Float, bold: Boolean = false) =
+        TextView(context).apply {
+            text = value
+            textSize = size
+            setTextColor(Color.BLACK)
+            if (bold) setTypeface(typeface, Typeface.BOLD)
+        }
+}
