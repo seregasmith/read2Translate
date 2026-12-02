@@ -11,7 +11,7 @@ Use this procedure on an ONYX BOOX Tab Ultra C. Record the firmware version, And
    adb install -r app/build/outputs/apk/debug/app-debug.apk
    ```
 
-3. Open a local book with selectable pages and distinct page numbers. Use a page with text under the initial position of **T**.
+3. Open a local English book with distinct page numbers. Use a page with text under the initial position of **T** and a sentence with a repeated word.
 4. Use NeoReader and one other reader app. Repeat the main capture and dismissal checks in portrait and landscape. Use at least two available BOOX refresh modes.
 
 ## Check the reading workflow
@@ -22,8 +22,11 @@ Use this procedure on an ONYX BOOX Tab Ultra C. Record the firmware version, And
 | Capture consent | Select **Start assistant**. Cancel the Android screen sharing prompt. Start again and grant consent. | Cancellation leaves the assistant off. Approval shows one white circular **T** button. |
 | Drag and restore | Drag **T** across text to a new position. Stop and start the assistant. | The drag does not start capture. The button returns at its saved position. |
 | Clean frame | Put **T** over text or a page number. Tap **T** once. Look at that area during selection. | The captured page shows the text below the old button position. The button is absent. The page has no selection instructions. |
-| Rectangle | Drag from upper left to lower right. Repeat in the opposite direction. Try a tap and a drag less than 8 dp wide or high. | A border follows the drag. Lifting a finger after a valid drag opens the sample. For an invalid selection, the selection window stays open for another drag. |
-| Popup | Draw rectangles near the top and bottom. Increase Android font size and repeat. | The popup shows the original target, target translation, original sentence with the target highlighted, and sentence translation. The popup uses the available space above or below the selection. The body scrolls when necessary. |
+| Rectangle | Drag from upper left to lower right. Repeat in the opposite direction. Try a tap and a drag less than 8 dp wide or high. | A border follows the drag. Lifting a finger after a valid drag starts the result flow. A tap or a short drag leaves the selection window open. |
+| Offline recognition | Turn on airplane mode before the first capture. Select an English word, then a short phrase. | The popup shows the selected words and their sentence. It uses the available space above or below the selection. The body scrolls when necessary. |
+| Highlight | Select the second occurrence of a repeated word in one sentence. | The popup highlights the second occurrence. |
+| Try again | Select a blank area. Then select words that cross two sentences. Use **Select again** after each message and select a valid word. | The popup asks for a new selection. The same captured page is available for the next drag. |
+| Cancel recognition | Capture a dense page. Select a word and press Android Back immediately. Open another page and capture again. | The old result does not appear. The next selection uses the new page. |
 | Outside dismissal | Open the popup. Tap outside it on the reader's page-turn area. Check the page number. Tap that area again. | The first tap closes the popup and returns **T**. The first tap leaves the page number the same. The next tap turns the page. |
 | Close button | Open the popup again. Tap **Close**. Try a reader swipe after the popup closes. | **T** returns. The page stays in place during dismissal. The next swipe works in the reader. |
 | Back and repeat | Press Android Back while selecting. Repeat capture, selection, and dismissal five times. | Back cancels the operation. Each new tap on **T** starts a new capture with the same screen sharing consent. |
@@ -36,6 +39,8 @@ On Android 14 or later, repeat consent, rotation, and multiple captures in one s
 
 ## Limits
 
+- This stage uses Latin-script OCR and English sentence rules. Text near page edges can produce a sentence fragment. Small fonts, columns, unusual punctuation, and OCR block splits can require a new selection.
+- An explicit soft hyphen can join a word across a line break. A printed hyphen stays in the recognized text.
 - Protected reader content can appear blank in the capture. Use an unprotected book for the capture checks. Some apps and system screens can hide overlays.
 - The assistant uses the default display. It requests full-display sharing on Android 14 and later. Device firmware can change the consent choices.
 - The service keeps screen sharing active between button presses. The output surface is disconnected during that time. Measure idle battery use on the BOOX before drawing a conclusion about power consumption.

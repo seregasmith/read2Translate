@@ -24,15 +24,23 @@ import android.provider.Settings
 import android.view.Display
 import android.widget.Toast
 import androidx.annotation.StringRes
-import com.smith.read2translate.core.PixelRect
-import com.smith.read2translate.core.sampleContext
+import com.smith.read2translate.core.RecognizedBlock
+import com.smith.read2translate.core.TextSelection
+import com.smith.read2translate.core.resolveSelection
 
 class ReadingAssistantService : Service() {
-    private enum class Phase { INACTIVE, READY, CAPTURING, SELECTING, RESULT }
+    private enum class Phase { INACTIVE, READY, CAPTURING, SELECTING, READING, RESULT }
+
+    private class Recognition {
+        var result: Result<List<RecognizedBlock>>? = null
+        var selection: SelectedArea? = null
+    }
 
     private val main = Handler(Looper.getMainLooper())
     private var phase = Phase.INACTIVE
     private var capture: ProjectionCapture? = null
+    private var ocr: LatinOcr? = null
+    private var recognition: Recognition? = null
     private var spec: DisplaySpec? = null
     private var contentSize: Pair<Int, Int>? = null
     private var foreground = false
@@ -43,6 +51,12 @@ class ReadingAssistantService : Service() {
 
     private val prepareTimeout = Runnable { restoreButton(R.string.capture_error) }
     private val requestFrame = Runnable { captureFrame() }
+    private val recognitionTimeout = Runnable {
+        recognition?.let { operation ->
+            closeOcr()
+            completeRecognition(operation, Result.failure(IllegalStateException("OCR timed out")))
+        }
+    }
     private val checkContentSize = Runnable {
         if (phase != Phase.INACTIVE && !contentMatchesDisplay()) {
             endSession(R.string.full_display_required)
@@ -168,7 +182,7 @@ class ReadingAssistantService : Service() {
                         main.postDelayed(requestFrame, FRAME_SETTLE_MS)
                     }
                 },
-                onSelect = ::showResult,
+                onSelect = ::onSelection,
                 onCancel = { restoreButton() },
             )
             main.postDelayed(prepareTimeout, PREPARE_TIMEOUT_MS)
@@ -202,12 +216,71 @@ class ReadingAssistantService : Service() {
         }
         checkNotNull(overlays.interaction).showFrame(frame)
         phase = Phase.SELECTING
+
+        val operation = Recognition()
+        recognition = operation
+        main.postDelayed(recognitionTimeout, RECOGNITION_TIMEOUT_MS)
+        try {
+            val engine = ocr ?: LatinOcr().also { ocr = it }
+            engine.recognize(frame) { completeRecognition(operation, it) }
+        } catch (error: RuntimeException) {
+            closeOcr()
+            completeRecognition(operation, Result.failure(error))
+        }
     }
 
-    private fun showResult(area: PixelRect) {
+    private fun onSelection(area: SelectedArea) {
         if (phase != Phase.SELECTING) return
-        checkNotNull(overlays.interaction).showResult(area, sampleContext)
+        val operation = recognition ?: return
+        operation.selection = area
+        phase = Phase.READING
+        if (operation.result == null) {
+            checkNotNull(overlays.interaction).showStatus(area.overlay, R.string.reading_text)
+        } else {
+            showRecognition(operation, area)
+        }
+    }
+
+    private fun completeRecognition(operation: Recognition, result: Result<List<RecognizedBlock>>) {
+        if (recognition !== operation || operation.result != null) return
+        main.removeCallbacks(recognitionTimeout)
+        operation.result = result
+        operation.selection?.let { showRecognition(operation, it) }
+    }
+
+    private fun showRecognition(operation: Recognition, area: SelectedArea) {
+        val overlay = checkNotNull(overlays.interaction)
+        val blocks = operation.result?.getOrNull()
         phase = Phase.RESULT
+        if (blocks == null) {
+            recognition = null
+            overlay.showStatus(area.overlay, R.string.ocr_failed)
+            return
+        }
+        when (val result = resolveSelection(blocks, area.image)) {
+            is TextSelection.Found -> {
+                recognition = null
+                overlay.showResult(area.overlay, result.context)
+            }
+            TextSelection.NoText -> {
+                overlay.showStatus(area.overlay, R.string.ocr_empty) { selectAgain(operation) }
+            }
+            TextSelection.Ambiguous -> {
+                overlay.showStatus(area.overlay, R.string.ocr_ambiguous) { selectAgain(operation) }
+            }
+        }
+    }
+
+    private fun selectAgain(operation: Recognition) {
+        if (phase != Phase.RESULT || recognition !== operation) return
+        operation.selection = null
+        phase = Phase.SELECTING
+        checkNotNull(overlays.interaction).clearCard()
+    }
+
+    private fun closeOcr() {
+        runCatching { ocr?.close() }
+        ocr = null
     }
 
     private fun restoreButton(@StringRes message: Int? = null) {
@@ -223,6 +296,10 @@ class ReadingAssistantService : Service() {
     }
 
     private fun discardOperation() {
+        val pending = recognition
+        recognition = null
+        main.removeCallbacks(recognitionTimeout)
+        if (pending != null && pending.result == null) closeOcr()
         main.removeCallbacks(prepareTimeout)
         main.removeCallbacks(requestFrame)
         capture?.cancel()
@@ -284,6 +361,7 @@ class ReadingAssistantService : Service() {
         }
         capture?.close()
         capture = null
+        closeOcr()
         spec = null
         contentSize = null
         if (foreground) {
@@ -332,6 +410,7 @@ class ReadingAssistantService : Service() {
         private const val NOTIFICATION_ID = 1
         private const val FRAME_SETTLE_MS = 64L
         private const val PREPARE_TIMEOUT_MS = 2_000L
+        private const val RECOGNITION_TIMEOUT_MS = 15_000L
         private const val RESIZE_SETTLE_MS = 300L
 
         internal fun startIntent(context: Context, consent: Intent) =

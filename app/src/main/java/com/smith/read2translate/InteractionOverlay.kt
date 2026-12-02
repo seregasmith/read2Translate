@@ -26,16 +26,19 @@ import android.widget.ScrollView
 import android.widget.TextView
 import android.window.OnBackInvokedCallback
 import android.window.OnBackInvokedDispatcher
-import com.smith.read2translate.core.CompleteContext
+import androidx.annotation.StringRes
 import com.smith.read2translate.core.PixelRect
+import com.smith.read2translate.core.ReadingContext
 import com.smith.read2translate.core.placePopup
 import com.smith.read2translate.core.selectionFromDrag
+
+internal data class SelectedArea(val overlay: PixelRect, val image: PixelRect)
 
 @SuppressLint("ViewConstructor")
 internal class InteractionOverlay(
     context: Context,
     private val onReady: () -> Unit,
-    private val onSelect: (PixelRect) -> Unit,
+    private val onSelect: (SelectedArea) -> Unit,
     private val onCancel: () -> Unit,
 ) : FrameLayout(context) {
     private val paint = Paint(Paint.ANTI_ALIAS_FLAG)
@@ -114,8 +117,42 @@ internal class InteractionOverlay(
         invalidate()
     }
 
-    fun showResult(area: PixelRect, result: CompleteContext) {
-        val panel = translationCard(result)
+    fun showResult(area: PixelRect, result: ReadingContext) {
+        val panel = contextCard(R.string.recognized_text)
+        val sentence = SpannableString(result.sentence)
+        val start = result.target.start
+        val end = result.target.endExclusive
+        sentence.setSpan(StyleSpan(Typeface.BOLD), start, end, Spannable.SPAN_EXCLUSIVE_EXCLUSIVE)
+        sentence.setSpan(
+            BackgroundColorSpan(0xFFE0E0E0.toInt()), start, end, Spannable.SPAN_EXCLUSIVE_EXCLUSIVE,
+        )
+
+        val text = LinearLayout(context).apply { orientation = LinearLayout.VERTICAL }
+        text.addView(textView(result.targetText, 24f, bold = true))
+        text.addView(textView(sentence, 16f).apply { setPadding(0, context.dp(12), 0, 0) })
+        val scroll = ScrollView(context).apply { addView(text) }
+        panel.addView(scroll, LinearLayout.LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
+        showCard(area, panel)
+    }
+
+    fun showStatus(area: PixelRect, @StringRes message: Int, onRetry: (() -> Unit)? = null) {
+        val panel = contextCard(message)
+        if (onRetry != null) {
+            panel.addView(actionButton(R.string.select_again, onRetry))
+        }
+        showCard(area, panel)
+    }
+
+    fun clearCard() {
+        card?.let(::removeView)
+        card = null
+        selectedArea = null
+        dismissOnUp = false
+        requestFocus()
+    }
+
+    private fun showCard(area: PixelRect, panel: View) {
+        clearCard()
         selectedArea = area
         card = panel
         border = null
@@ -203,7 +240,9 @@ internal class InteractionOverlay(
                 selecting = false
                 border = null
                 invalidate()
-                selectionAt(event, context.dp(8))?.let(onSelect)
+                selectionAt(event, context.dp(8))?.let { area ->
+                    onSelect(SelectedArea(area, area.translated(-frameBounds.left, -frameBounds.top)))
+                }
             }
             MotionEvent.ACTION_CANCEL, MotionEvent.ACTION_POINTER_DOWN -> {
                 selecting = false
@@ -242,7 +281,7 @@ internal class InteractionOverlay(
         )
     }
 
-    private fun translationCard(result: CompleteContext): View {
+    private fun contextCard(@StringRes title: Int): LinearLayout {
         val card = LinearLayout(context).apply {
             orientation = LinearLayout.VERTICAL
             background = GradientDrawable().apply {
@@ -254,48 +293,25 @@ internal class InteractionOverlay(
             isClickable = true
         }
         val header = LinearLayout(context).apply { gravity = Gravity.CENTER_VERTICAL }
-        val heading = textView(context.getString(R.string.sample_translation), 14f, bold = true).apply {
+        val heading = textView(context.getString(title), 14f, bold = true).apply {
             isAccessibilityHeading = true
         }
         header.addView(heading, LinearLayout.LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f))
-        header.addView(Button(context, null, android.R.attr.borderlessButtonStyle).apply {
-            text = context.getString(R.string.close)
-            isAllCaps = false
-            contentDescription = context.getString(R.string.close_translation)
-            minHeight = context.dp(48)
-            setTextColor(Color.BLACK)
-            setOnClickListener { onCancel() }
+        header.addView(actionButton(R.string.close, onCancel).apply {
+            contentDescription = context.getString(R.string.close_result)
         })
         card.addView(header, LinearLayout.LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
-
-        val original = SpannableString(result.originalSentence)
-        if (result.targetStart >= 0) {
-            val end = result.targetStart + result.originalTarget.length
-            original.setSpan(StyleSpan(Typeface.BOLD), result.targetStart, end, Spannable.SPAN_EXCLUSIVE_EXCLUSIVE)
-            original.setSpan(
-                BackgroundColorSpan(0xFFE0E0E0.toInt()),
-                result.targetStart,
-                end,
-                Spannable.SPAN_EXCLUSIVE_EXCLUSIVE,
-            )
-        }
-
-        val text = LinearLayout(context).apply { orientation = LinearLayout.VERTICAL }
-        text.addView(textView(result.originalTarget, 18f))
-        text.addView(textView(result.targetTranslation, 24f, bold = true))
-        text.addView(
-            View(context).apply { setBackgroundColor(Color.BLACK) },
-            LinearLayout.LayoutParams(LayoutParams.MATCH_PARENT, context.dp(1)).apply {
-                topMargin = context.dp(12)
-                bottomMargin = context.dp(12)
-            },
-        )
-        text.addView(textView(original, 16f))
-        text.addView(textView(result.sentenceTranslation, 16f).apply { setPadding(0, context.dp(8), 0, 0) })
-        val scroll = ScrollView(context).apply { addView(text) }
-        card.addView(scroll, LinearLayout.LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
         return card
     }
+
+    private fun actionButton(@StringRes label: Int, onClick: () -> Unit) =
+        Button(context, null, android.R.attr.borderlessButtonStyle).apply {
+            text = context.getString(label)
+            isAllCaps = false
+            minHeight = context.dp(48)
+            setTextColor(Color.BLACK)
+            setOnClickListener { onClick() }
+        }
 
     private fun textView(value: CharSequence, size: Float, bold: Boolean = false) =
         TextView(context).apply {

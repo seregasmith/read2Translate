@@ -16,11 +16,16 @@
     <string name="projection_error">Screen sharing could not start. Try again.</string>
     <string name="full_display_required">Share the entire screen to use the assistant.</string>
     <string name="capture_error">The assistant could not capture the screen. Tap T to try again.</string>
-    <string name="demo_info">Drag a rectangle and lift your finger to see a sample English-to-Russian translation.</string>
+    <string name="reading_info">Drag a rectangle and lift your finger to read English text on the device.</string>
     <string name="notification_channel">Reading assistant</string>
     <string name="notification_text">Screen sharing is active.</string>
-    <string name="floating_button">Select text for translation</string>
-    <string name="sample_translation">Sample translation</string>
-    <string name="close_translation">Close translation</string>
+    <string name="floating_button">Select text to read</string>
+    <string name="recognized_text">Recognized text</string>
+    <string name="reading_text">Reading text…</string>
+    <string name="ocr_empty">No text in this selection.</string>
+    <string name="ocr_ambiguous">Select consecutive words in one sentence.</string>
+    <string name="ocr_failed">The assistant could not read this page. Tap T to try again.</string>
+    <string name="select_again">Select again</string>
+    <string name="close_result">Close reading result</string>
     <string name="close">Close</string>
 </resources>

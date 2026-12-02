@@ -37,11 +37,8 @@ class SelectionTest {
     }
 
     @Test
-    fun `the demo highlight selects the original target`() {
-        val example = sampleContext
-        assertEquals(
-            example.originalTarget,
-            example.originalSentence.substring(example.targetStart, example.targetStart + example.originalTarget.length),
-        )
+    fun `the image rectangle subtracts the bitmap origin in the overlay`() {
+        val overlayArea = PixelRect(80, 110, 150, 160)
+        assertEquals(PixelRect(94, 135, 164, 185), overlayArea.translated(14, 25))
     }
 }

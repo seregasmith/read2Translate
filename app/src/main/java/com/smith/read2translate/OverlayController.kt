@@ -15,7 +15,6 @@ import android.view.ViewConfiguration
 import android.view.WindowInsets
 import android.view.WindowManager
 import androidx.core.content.edit
-import com.smith.read2translate.core.PixelRect
 import kotlin.math.hypot
 import kotlin.math.roundToInt
 
@@ -75,7 +74,7 @@ internal class OverlayController(context: Context, display: Display, private val
 
     fun showInteraction(
         onReady: () -> Unit,
-        onSelect: (PixelRect) -> Unit,
+        onSelect: (SelectedArea) -> Unit,
         onCancel: () -> Unit,
     ) {
         check(interaction == null)

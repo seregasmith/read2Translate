@@ -134,7 +134,7 @@ class SettingsActivity : ComponentActivity() {
                                 Text(stringResource(R.string.stop_assistant))
                             }
                         }
-                        Text(stringResource(R.string.demo_info), style = MaterialTheme.typography.bodyMedium)
+                        Text(stringResource(R.string.reading_info), style = MaterialTheme.typography.bodyMedium)
                     }
                 }
             }
