@@ -16,6 +16,8 @@ import android.content.res.Configuration
 import android.graphics.Bitmap
 import android.hardware.display.DisplayManager
 import android.media.projection.MediaProjectionManager
+import android.net.ConnectivityManager
+import android.net.NetworkCapabilities
 import android.os.Build
 import android.os.Handler
 import android.os.IBinder
@@ -24,12 +26,23 @@ import android.provider.Settings
 import android.view.Display
 import android.widget.Toast
 import androidx.annotation.StringRes
+import com.smith.read2translate.core.PixelRect
+import com.smith.read2translate.core.ReadingContext
 import com.smith.read2translate.core.RecognizedBlock
 import com.smith.read2translate.core.TextSelection
+import com.smith.read2translate.core.TranslationProvider
 import com.smith.read2translate.core.resolveSelection
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 class ReadingAssistantService : Service() {
-    private enum class Phase { INACTIVE, READY, CAPTURING, SELECTING, READING, RESULT }
+    private enum class Phase { INACTIVE, READY, CAPTURING, SELECTING, READING, TRANSLATING, RESULT }
 
     private class Recognition {
         var result: Result<List<RecognizedBlock>>? = null
@@ -37,6 +50,8 @@ class ReadingAssistantService : Service() {
     }
 
     private val main = Handler(Looper.getMainLooper())
+    private val translationScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+    private var translationJob: Job? = null
     private var phase = Phase.INACTIVE
     private var capture: ProjectionCapture? = null
     private var ocr: LatinOcr? = null
@@ -48,6 +63,7 @@ class ReadingAssistantService : Service() {
     private lateinit var overlays: OverlayController
     private lateinit var displays: DisplayManager
     private lateinit var appOps: AppOpsManager
+    private lateinit var providers: TranslationProviderSettings
 
     private val prepareTimeout = Runnable { restoreButton(R.string.capture_error) }
     private val requestFrame = Runnable { captureFrame() }
@@ -95,6 +111,7 @@ class ReadingAssistantService : Service() {
         super.onCreate()
         displays = getSystemService(DisplayManager::class.java)
         appOps = getSystemService(AppOpsManager::class.java)
+        providers = TranslationProviderSettings(this)
         displays.registerDisplayListener(displayListener, main)
         appOps.startWatchingMode(AppOpsManager.OPSTR_SYSTEM_ALERT_WINDOW, packageName, permissionWatcher)
         val filter = IntentFilter(Intent.ACTION_SCREEN_OFF)
@@ -125,6 +142,8 @@ class ReadingAssistantService : Service() {
     override fun onDestroy() {
         val wasActive = AssistantStatus.current.value.phase != AssistantPhase.STOPPED
         releaseSession()
+        translationScope.cancel()
+        CoroutineScope(Dispatchers.IO).launch { LocalTranslationRuntime.release() }
         unregisterReceiver(screenOff)
         appOps.stopWatchingMode(permissionWatcher)
         displays.unregisterDisplayListener(displayListener)
@@ -260,7 +279,7 @@ class ReadingAssistantService : Service() {
         when (val result = resolveSelection(blocks, area.image)) {
             is TextSelection.Found -> {
                 recognition = null
-                overlay.showResult(area.overlay, result.context)
+                translate(area.overlay, result.context)
             }
             TextSelection.NoText -> {
                 overlay.showStatus(area.overlay, R.string.ocr_empty) { selectAgain(operation) }
@@ -269,6 +288,80 @@ class ReadingAssistantService : Service() {
                 overlay.showStatus(area.overlay, R.string.ocr_ambiguous) { selectAgain(operation) }
             }
         }
+    }
+
+    private fun translate(area: PixelRect, context: ReadingContext) {
+        if (phase != Phase.RESULT) return
+        val overlay = checkNotNull(overlays.interaction)
+        phase = Phase.TRANSLATING
+        overlay.showResult(area, context, message = R.string.translation_in_progress)
+        translationJob = translationScope.launch {
+            val prepared = try {
+                val selection = withContext(Dispatchers.IO) { providers.selection() }
+                val online: (suspend () -> TranslationProvider)? =
+                    selection.online?.takeIf { hasInternet() }?.let { kind ->
+                        {
+                            providers.load(kind) ?: throw TranslationException(TranslationProblem.ONLINE_SETUP)
+                        }
+                    }
+                val offline: (suspend () -> TranslationProvider?)? = selection.offline?.let { kind ->
+                    { providers.load(kind) }
+                }
+                prepareTranslationWithFallback(context, online, offline) {
+                    overlay.showResult(area, context, message = R.string.translation_offline_in_progress)
+                }
+            } catch (error: TranslationException) {
+                phase = Phase.RESULT
+                showTranslationError(overlay, area, context, error.problem)
+                return@launch
+            }
+
+            ensureActive()
+            phase = Phase.RESULT
+            overlay.showResult(area, context, translation = prepared.translation)
+            val findHighlights = prepared.findHighlights ?: return@launch
+            val highlights = findHighlights()
+            ensureActive()
+            if (highlights.isNotEmpty()) overlay.updateTranslationHighlights(highlights)
+        }
+    }
+
+    private fun hasInternet(): Boolean {
+        val manager = getSystemService(ConnectivityManager::class.java)
+        val network = manager.activeNetwork ?: return false
+        val capabilities = manager.getNetworkCapabilities(network) ?: return false
+        return capabilities.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET) &&
+            capabilities.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED)
+    }
+
+    private fun showTranslationError(
+        overlay: InteractionOverlay,
+        area: PixelRect,
+        context: ReadingContext,
+        problem: TranslationProblem,
+    ) {
+        val message = when (problem) {
+            TranslationProblem.KEY -> R.string.translation_key_rejected
+            TranslationProblem.QUOTA -> R.string.translation_quota
+            TranslationProblem.THROTTLED -> R.string.translation_throttled
+            TranslationProblem.NETWORK -> R.string.translation_network
+            TranslationProblem.SERVER -> R.string.translation_server
+            TranslationProblem.REPLY -> R.string.translation_reply
+            TranslationProblem.ONLINE_INPUT -> R.string.translation_input_error
+            TranslationProblem.ONLINE_SETUP -> R.string.translation_online_setup
+            TranslationProblem.ONLINE_STORAGE -> R.string.translation_key_storage_error
+            TranslationProblem.LOCAL_MODEL_NEEDED -> R.string.offline_model_needed
+            TranslationProblem.LOCAL_STORAGE -> R.string.nllb_storage_error
+            TranslationProblem.UNAVAILABLE -> R.string.translation_unavailable
+            TranslationProblem.LOCAL_MODEL -> R.string.nllb_model_error
+            TranslationProblem.LOCAL_INPUT -> R.string.nllb_input_error
+        }
+        val retry = when (problem) {
+            TranslationProblem.THROTTLED, TranslationProblem.NETWORK, TranslationProblem.SERVER ->
+                { { translate(area, context) } }
+            else -> null
+        }
+        overlay.showResult(area, context, message = message, onRetry = retry)
     }
 
     private fun selectAgain(operation: Recognition) {
@@ -296,6 +389,8 @@ class ReadingAssistantService : Service() {
     }
 
     private fun discardOperation() {
+        translationJob?.cancel()
+        translationJob = null
         val pending = recognition
         recognition = null
         main.removeCallbacks(recognitionTimeout)

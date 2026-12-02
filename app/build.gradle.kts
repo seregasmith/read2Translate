@@ -7,13 +7,40 @@ plugins {
 android {
     namespace = "com.smith.read2translate"
     compileSdk = 36
+    ndkVersion = "27.3.13750724"
+
+    externalNativeBuild {
+        cmake {
+            path = file("src/main/cpp/CMakeLists.txt")
+            version = "3.31.6"
+        }
+    }
 
     defaultConfig {
         applicationId = "com.smith.read2translate"
         minSdk = 30
         targetSdk = 36
-        versionCode = 2
-        versionName = "0.2.0"
+        versionCode = 17
+        versionName = "0.6.2"
+
+        ndk {
+            abiFilters += "arm64-v8a"
+        }
+        externalNativeBuild {
+            cmake {
+                targets += "read2translate_nllb"
+                arguments += listOf(
+                    "-DANDROID_SUPPORT_FLEXIBLE_PAGE_SIZES=ON",
+                    "-DANDROID_STL=c++_static",
+                )
+                providers.gradleProperty("localNativeSources").orNull?.let { sources ->
+                    arguments += listOf(
+                        "-DFETCHCONTENT_SOURCE_DIR_CTRANSLATE2=$sources/ctranslate2",
+                        "-DFETCHCONTENT_SOURCE_DIR_SENTENCEPIECE=$sources/sentencepiece",
+                    )
+                }
+            }
+        }
     }
 
     compileOptions {
@@ -38,4 +65,8 @@ dependencies {
     implementation("androidx.compose.material3:material3")
     implementation("androidx.core:core-ktx:1.15.0")
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.10.2")
+    implementation("com.squareup.okhttp3:okhttp:5.3.2")
+
+    testImplementation(kotlin("test-junit"))
+    testImplementation("org.json:json:20250517")
 }

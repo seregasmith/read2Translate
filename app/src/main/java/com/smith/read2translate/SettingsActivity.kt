@@ -135,6 +135,7 @@ class SettingsActivity : ComponentActivity() {
                             }
                         }
                         Text(stringResource(R.string.reading_info), style = MaterialTheme.typography.bodyMedium)
+                        TranslationSettings()
                     }
                 }
             }

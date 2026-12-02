@@ -13,6 +13,7 @@ import android.os.Build
 import android.text.Spannable
 import android.text.SpannableString
 import android.text.style.BackgroundColorSpan
+import android.text.style.ForegroundColorSpan
 import android.text.style.StyleSpan
 import android.view.Gravity
 import android.view.KeyEvent
@@ -29,6 +30,9 @@ import android.window.OnBackInvokedDispatcher
 import androidx.annotation.StringRes
 import com.smith.read2translate.core.PixelRect
 import com.smith.read2translate.core.ReadingContext
+import com.smith.read2translate.core.TextRange
+import com.smith.read2translate.core.Translation
+import com.smith.read2translate.core.isValidFor
 import com.smith.read2translate.core.placePopup
 import com.smith.read2translate.core.selectionFromDrag
 
@@ -45,6 +49,7 @@ internal class InteractionOverlay(
     private val frameBounds = Rect()
     private var frame: Bitmap? = null
     private var card: View? = null
+    private var translatedSentenceView: TextView? = null
     private var selectedArea: PixelRect? = null
     private var safeInsets: WindowInsets? = null
     private var backCallback: OnBackInvokedCallback? = null
@@ -117,22 +122,57 @@ internal class InteractionOverlay(
         invalidate()
     }
 
-    fun showResult(area: PixelRect, result: ReadingContext) {
-        val panel = contextCard(R.string.recognized_text)
-        val sentence = SpannableString(result.sentence)
-        val start = result.target.start
-        val end = result.target.endExclusive
-        sentence.setSpan(StyleSpan(Typeface.BOLD), start, end, Spannable.SPAN_EXCLUSIVE_EXCLUSIVE)
-        sentence.setSpan(
-            BackgroundColorSpan(0xFFE0E0E0.toInt()), start, end, Spannable.SPAN_EXCLUSIVE_EXCLUSIVE,
-        )
+    fun showResult(
+        area: PixelRect,
+        result: ReadingContext,
+        translation: Translation? = null,
+        @StringRes message: Int? = null,
+        onRetry: (() -> Unit)? = null,
+    ) {
+        val panel = contextCard(if (translation == null) R.string.recognized_text else R.string.translation_result)
+        val sentence = highlightedText(result.sentence, listOf(result.target))
 
         val text = LinearLayout(context).apply { orientation = LinearLayout.VERTICAL }
-        text.addView(textView(result.targetText, 24f, bold = true))
+        val translatedTarget = translation?.target
+        text.addView(textView(result.targetText, if (translatedTarget == null) 24f else 18f, bold = translatedTarget == null))
+        translatedTarget?.let { text.addView(textView(it, 24f, bold = true)) }
         text.addView(textView(sentence, 16f).apply { setPadding(0, context.dp(12), 0, 0) })
+        val translatedView = translation?.let {
+            val translated = highlightedText(it.sentence, it.highlights, highContrast = true)
+            textView(translated, 16f).apply { setPadding(0, context.dp(8), 0, 0) }
+        }
+        translatedView?.let(text::addView)
+        message?.let {
+            text.addView(textView(context.getString(it), 14f).apply { setPadding(0, context.dp(12), 0, 0) })
+        }
+        if (onRetry != null) text.addView(actionButton(R.string.translation_retry, onRetry))
         val scroll = ScrollView(context).apply { addView(text) }
         panel.addView(scroll, LinearLayout.LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
-        showCard(area, panel)
+        showCard(area, panel, translatedView)
+    }
+
+    fun updateTranslationHighlights(highlights: List<TextRange>) {
+        translatedSentenceView?.let { view ->
+            view.text = highlightedText(view.text.toString(), highlights, highContrast = true)
+        }
+    }
+
+    private fun highlightedText(
+        text: String,
+        ranges: List<TextRange>,
+        highContrast: Boolean = false,
+    ): CharSequence {
+        if (ranges.isEmpty()) return text
+        return SpannableString(text).apply {
+            ranges.filter { it.isValidFor(text) }.forEach { range ->
+                setSpan(StyleSpan(Typeface.BOLD), range.start, range.endExclusive, Spannable.SPAN_EXCLUSIVE_EXCLUSIVE)
+                val background = if (highContrast) Color.BLACK else 0xFFE0E0E0.toInt()
+                setSpan(BackgroundColorSpan(background), range.start, range.endExclusive, Spannable.SPAN_EXCLUSIVE_EXCLUSIVE)
+                if (highContrast) {
+                    setSpan(ForegroundColorSpan(Color.WHITE), range.start, range.endExclusive, Spannable.SPAN_EXCLUSIVE_EXCLUSIVE)
+                }
+            }
+        }
     }
 
     fun showStatus(area: PixelRect, @StringRes message: Int, onRetry: (() -> Unit)? = null) {
@@ -146,15 +186,17 @@ internal class InteractionOverlay(
     fun clearCard() {
         card?.let(::removeView)
         card = null
+        translatedSentenceView = null
         selectedArea = null
         dismissOnUp = false
         requestFocus()
     }
 
-    private fun showCard(area: PixelRect, panel: View) {
-        clearCard()
+    private fun showCard(area: PixelRect, panel: View, translatedView: TextView? = null) {
+        card?.let(::removeView)
         selectedArea = area
         card = panel
+        translatedSentenceView = translatedView
         border = null
         addView(panel, LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT))
         invalidate()
