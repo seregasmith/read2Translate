@@ -88,7 +88,9 @@
     <string name="ocr_failed">The assistant could not read this page. Tap T to try again.</string>
     <string name="select_again">Select again</string>
     <string name="close_result">Close reading result</string>
-    <string name="close">Close</string>
+    <string name="close">Close ×</string>
+    <string name="close_countdown">Closing %1$ds</string>
+    <string name="close_countdown_action">%1$s. Tap to keep the popup open.</string>
     <string name="anki_settings">Anki</string>
     <string name="anki_install">Install and open AnkiDroid to save flashcards.</string>
     <string name="anki_allow">Allow AnkiDroid access</string>

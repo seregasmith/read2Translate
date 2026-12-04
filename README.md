@@ -71,7 +71,7 @@ When you select either service, the app sends the English sentence to that servi
 
 1. Install and open AnkiDroid. Create a regular deck or use an existing deck.
 2. In Read2Translate settings, find **Anki**. Select **Allow AnkiDroid access**, then **Choose Anki deck**.
-3. Translate a selection in your reader. Tap **Add to Anki** and wait for **Added to Anki**.
+3. Translate a selection in your reader and tap **Add to Anki**. After AnkiDroid saves the card, the button shows **Added to Anki** and the popup closes after three seconds. Tap **Closing 3s** or the current countdown value to keep the popup open.
 
 The card front contains the English sentence with the selected text in bold. The back shows the Russian sentence and uses bold for any match shown in the popup. The first save creates a **Read2Translate Sentence** note type. AnkiDroid stores the card locally and can sync it to AnkiWeb. [AnkiDroid API](https://github.com/ankidroid/Anki-Android/wiki/AnkiDroid-API) · [AnkiDroid sync guide](https://docs.ankidroid.org/manual.html#via-cloud-sync)
 

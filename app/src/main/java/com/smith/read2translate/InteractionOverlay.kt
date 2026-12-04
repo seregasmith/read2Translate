@@ -2,6 +2,7 @@ package com.smith.read2translate
 
 import android.annotation.SuppressLint
 import android.content.Context
+import android.content.res.ColorStateList
 import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Color
@@ -9,11 +10,12 @@ import android.graphics.Paint
 import android.graphics.Rect
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
+import android.graphics.drawable.RippleDrawable
 import android.os.Build
+import android.os.CountDownTimer
 import android.text.Spannable
 import android.text.SpannableString
 import android.text.style.BackgroundColorSpan
-import android.text.style.ForegroundColorSpan
 import android.text.style.StyleSpan
 import android.view.Gravity
 import android.view.KeyEvent
@@ -45,14 +47,16 @@ internal class InteractionOverlay(
     private val onSelect: (SelectedArea) -> Unit,
     private val onCancel: () -> Unit,
 ) : FrameLayout(context) {
-    private data class AnkiControls(val button: Button, val message: TextView)
+    private data class Popup(val panel: LinearLayout, val closeButton: Button)
+    private data class AnkiControls(val button: Button, val error: TextView)
 
     private val paint = Paint(Paint.ANTI_ALIAS_FLAG)
     private val frameBounds = Rect()
     private var frame: Bitmap? = null
-    private var card: View? = null
+    private var card: Popup? = null
     private var translatedSentenceView: TextView? = null
     private var ankiControls: AnkiControls? = null
+    private var closeCountdown: CountDownTimer? = null
     private var selectedArea: PixelRect? = null
     private var safeInsets: WindowInsets? = null
     private var backCallback: OnBackInvokedCallback? = null
@@ -92,6 +96,7 @@ internal class InteractionOverlay(
     }
 
     override fun onDetachedFromWindow() {
+        stopCloseCountdown()
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
             backCallback?.let { findOnBackInvokedDispatcher()?.unregisterOnBackInvokedCallback(it) }
             backCallback = null
@@ -134,7 +139,7 @@ internal class InteractionOverlay(
         onAddToAnki: (() -> Unit)? = null,
         waitingForHighlights: Boolean = false,
     ) {
-        val panel = contextCard(if (translation == null) R.string.recognized_text else R.string.translation_result)
+        val popup = contextCard(if (translation == null) R.string.recognized_text else R.string.translation_result)
         val sentence = highlightedText(result.sentence, listOf(result.target))
 
         val text = LinearLayout(context).apply { orientation = LinearLayout.VERTICAL }
@@ -143,7 +148,7 @@ internal class InteractionOverlay(
         translatedTarget?.let { text.addView(textView(it, 24f, bold = true)) }
         text.addView(textView(sentence, 16f).apply { setPadding(0, context.dp(12), 0, 0) })
         val translatedView = translation?.let {
-            val translated = highlightedText(it.sentence, it.highlights, highContrast = true)
+            val translated = highlightedText(it.sentence, it.highlights)
             textView(translated, 16f).apply { setPadding(0, context.dp(8), 0, 0) }
         }
         translatedView?.let(text::addView)
@@ -152,67 +157,119 @@ internal class InteractionOverlay(
         }
         if (onRetry != null) text.addView(actionButton(R.string.translation_retry, onRetry))
         val controls = onAddToAnki?.let { add ->
-            val button = actionButton(R.string.anki_add) {
-                showAnkiStatus(R.string.anki_adding, allowSave = false)
-                add()
+            val button = ankiButton {
+                ankiControls?.let { controls ->
+                    controls.button.isEnabled = false
+                    controls.button.setText(R.string.anki_adding)
+                    controls.error.visibility = View.GONE
+                    add()
+                }
             }.apply { isEnabled = !waitingForHighlights }
-            val feedback = textView("", 14f).apply {
+            val error = textView("", 14f).apply {
                 visibility = View.GONE
                 accessibilityLiveRegion = View.ACCESSIBILITY_LIVE_REGION_POLITE
             }
             text.addView(button)
-            text.addView(feedback)
-            AnkiControls(button, feedback)
+            text.addView(error)
+            AnkiControls(button, error)
         }
         val scroll = ScrollView(context).apply { addView(text) }
-        panel.addView(scroll, LinearLayout.LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
-        showCard(area, panel, translatedView)
+        popup.panel.addView(scroll, LinearLayout.LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
+        showCard(area, popup, translatedView)
         ankiControls = controls
     }
 
     fun updateTranslationHighlights(highlights: List<TextRange>) {
         if (highlights.isNotEmpty()) translatedSentenceView?.let { view ->
-            view.text = highlightedText(view.text.toString(), highlights, highContrast = true)
+            view.text = highlightedText(view.text.toString(), highlights)
         }
         ankiControls?.button?.isEnabled = true
     }
 
-    fun showAnkiStatus(@StringRes message: Int, allowSave: Boolean) {
+    fun showAnkiSaved() {
+        val controls = ankiControls ?: return
+        controls.button.isEnabled = false
+        controls.button.setText(R.string.anki_added)
+        startCloseCountdown()
+    }
+
+    fun showAnkiError(@StringRes message: Int) {
         ankiControls?.let { controls ->
-            controls.button.isEnabled = allowSave
-            controls.message.setText(message)
-            controls.message.visibility = View.VISIBLE
+            controls.button.setText(R.string.anki_add)
+            controls.button.isEnabled = true
+            controls.error.setText(message)
+            controls.error.visibility = View.VISIBLE
         }
     }
 
-    private fun highlightedText(
-        text: String,
-        ranges: List<TextRange>,
-        highContrast: Boolean = false,
-    ): CharSequence {
+    private fun startCloseCountdown() {
+        val popup = card ?: return
+        stopCloseCountdown()
+        setCloseSeconds(popup.closeButton, CLOSE_SECONDS)
+        closeCountdown = object : CountDownTimer(CLOSE_SECONDS * 1000L, 1000L) {
+            override fun onTick(millisUntilFinished: Long) {
+                val seconds = ((millisUntilFinished + 999L) / 1000L).toInt()
+                setCloseSeconds(popup.closeButton, seconds)
+            }
+
+            override fun onFinish() {
+                closeCountdown = null
+                if (isAttachedToWindow && card === popup) onCancel()
+            }
+        }.start()
+    }
+
+    private fun stopCloseCountdown() {
+        closeCountdown?.cancel()
+        closeCountdown = null
+    }
+
+    private fun onClosePressed() {
+        if (closeCountdown == null) {
+            onCancel()
+        } else {
+            stopCloseCountdown()
+            card?.closeButton?.let { setCloseSeconds(it, null) }
+        }
+    }
+
+    private fun setCloseSeconds(button: Button, seconds: Int?) {
+        val label = if (seconds == null) {
+            context.getString(R.string.close)
+        } else {
+            context.getString(R.string.close_countdown, seconds)
+        }
+        if (button.text == label) return
+        button.text = label
+        button.isActivated = seconds != null
+        button.contentDescription = if (seconds == null) {
+            context.getString(R.string.close_result)
+        } else {
+            context.getString(R.string.close_countdown_action, label)
+        }
+    }
+
+    private fun highlightedText(text: String, ranges: List<TextRange>): CharSequence {
         if (ranges.isEmpty()) return text
         return SpannableString(text).apply {
             ranges.filter { it.isValidFor(text) }.forEach { range ->
                 setSpan(StyleSpan(Typeface.BOLD), range.start, range.endExclusive, Spannable.SPAN_EXCLUSIVE_EXCLUSIVE)
-                val background = if (highContrast) Color.BLACK else 0xFFE0E0E0.toInt()
-                setSpan(BackgroundColorSpan(background), range.start, range.endExclusive, Spannable.SPAN_EXCLUSIVE_EXCLUSIVE)
-                if (highContrast) {
-                    setSpan(ForegroundColorSpan(Color.WHITE), range.start, range.endExclusive, Spannable.SPAN_EXCLUSIVE_EXCLUSIVE)
-                }
+                setSpan(BackgroundColorSpan(selectionGray), range.start, range.endExclusive, Spannable.SPAN_EXCLUSIVE_EXCLUSIVE)
             }
         }
     }
 
     fun showStatus(area: PixelRect, @StringRes message: Int, onRetry: (() -> Unit)? = null) {
-        val panel = contextCard(message)
+        val popup = contextCard(message)
         if (onRetry != null) {
-            panel.addView(actionButton(R.string.select_again, onRetry))
+            popup.panel.addView(actionButton(R.string.select_again, onRetry))
         }
-        showCard(area, panel)
+        showCard(area, popup)
     }
 
     fun clearCard() {
-        card?.let(::removeView)
+        stopCloseCountdown()
+        card?.panel?.let(::removeView)
         card = null
         translatedSentenceView = null
         ankiControls = null
@@ -221,20 +278,21 @@ internal class InteractionOverlay(
         requestFocus()
     }
 
-    private fun showCard(area: PixelRect, panel: View, translatedView: TextView? = null) {
-        card?.let(::removeView)
+    private fun showCard(area: PixelRect, popup: Popup, translatedView: TextView? = null) {
+        stopCloseCountdown()
+        card?.panel?.let(::removeView)
         selectedArea = area
-        card = panel
+        card = popup
         translatedSentenceView = translatedView
         ankiControls = null
         border = null
-        addView(panel, LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT))
+        addView(popup.panel, LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT))
         invalidate()
     }
 
     override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
         super.onMeasure(widthMeasureSpec, heightMeasureSpec)
-        val panel = card ?: return
+        val panel = card?.panel ?: return
         val area = popupArea(measuredWidth, measuredHeight)
         panel.measure(
             MeasureSpec.makeMeasureSpec(minOf(context.dp(420), area.width), MeasureSpec.EXACTLY),
@@ -243,7 +301,7 @@ internal class InteractionOverlay(
     }
 
     override fun onLayout(changed: Boolean, left: Int, top: Int, right: Int, bottom: Int) {
-        val panel = card ?: return
+        val panel = card?.panel ?: return
         val width = panel.measuredWidth
         val height = panel.measuredHeight
         val (x, y) = placePopup(
@@ -353,7 +411,7 @@ internal class InteractionOverlay(
         )
     }
 
-    private fun contextCard(@StringRes title: Int): LinearLayout {
+    private fun contextCard(@StringRes title: Int): Popup {
         val card = LinearLayout(context).apply {
             orientation = LinearLayout.VERTICAL
             background = GradientDrawable().apply {
@@ -369,11 +427,42 @@ internal class InteractionOverlay(
             isAccessibilityHeading = true
         }
         header.addView(heading, LinearLayout.LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f))
-        header.addView(actionButton(R.string.close, onCancel).apply {
+        val close = actionButton(R.string.close, ::onClosePressed).apply {
             contentDescription = context.getString(R.string.close_result)
-        })
+            minWidth = context.dp(112)
+            val colors = ColorStateList(
+                arrayOf(intArrayOf(android.R.attr.state_activated), intArrayOf()),
+                intArrayOf(selectionGray, Color.TRANSPARENT),
+            )
+            backgroundTintList = null
+            background = roundedButton(colors, 0x20000000)
+        }
+        header.addView(close)
         card.addView(header, LinearLayout.LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
-        return card
+        return Popup(card, close)
+    }
+
+    private fun ankiButton(onClick: () -> Unit): Button = actionButton(R.string.anki_add, onClick).apply {
+        val states = arrayOf(intArrayOf(-android.R.attr.state_enabled), intArrayOf())
+        backgroundTintList = null
+        background = roundedButton(ColorStateList(states, intArrayOf(selectionGray, Color.BLACK)), 0x30FFFFFF)
+        setTextColor(ColorStateList(states, intArrayOf(0xFF555555.toInt(), Color.WHITE)))
+        accessibilityLiveRegion = View.ACCESSIBILITY_LIVE_REGION_POLITE
+        layoutParams = LinearLayout.LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT).apply {
+            topMargin = context.dp(12)
+        }
+    }
+
+    private fun roundedButton(fill: ColorStateList, ripple: Int): RippleDrawable {
+        val shape = GradientDrawable().apply {
+            cornerRadius = context.dp(6).toFloat()
+            setColor(fill)
+        }
+        val mask = GradientDrawable().apply {
+            cornerRadius = context.dp(6).toFloat()
+            setColor(Color.WHITE)
+        }
+        return RippleDrawable(ColorStateList.valueOf(ripple), shape, mask)
     }
 
     private fun actionButton(@StringRes label: Int, onClick: () -> Unit) =
@@ -392,4 +481,9 @@ internal class InteractionOverlay(
             setTextColor(Color.BLACK)
             if (bold) setTypeface(typeface, Typeface.BOLD)
         }
+
+    private companion object {
+        const val CLOSE_SECONDS = 3
+        val selectionGray = 0xFFE0E0E0.toInt()
+    }
 }

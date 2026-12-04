@@ -60,11 +60,13 @@ On Android 14 or later, repeat consent, rotation, and multiple captures in one s
 | Check | Action | Expected result |
 |---|---|---|
 | Set up | Open AnkiDroid and create a test deck. In Read2Translate, deny access once, then grant it and choose the test deck. | Settings can request access, then lists regular AnkiDroid decks. The deck selection persists after a restart. |
-| Save in airplane mode | Select an installed offline translator. Open NeoReader, translate a selection, and tap **Add to Anki** twice in quick succession. | The popup stays open and shows **Added to Anki**. One card appears in the selected deck. The front emphasizes the selected English text. The back contains the Russian sentence and any match shown in the popup. |
+| Save in airplane mode | Select an installed offline translator. Open NeoReader, translate a selection, and tap **Add to Anki** twice in quick succession. | The button shows **Added to Anki** and becomes inactive. The close button counts down from three seconds, then the popup closes and **T** returns. One card appears in the selected deck. |
+| Keep the popup open | Save a card, then tap **Closing 3s** or the current countdown value. Wait four seconds. | The close button shows **Close ×** again. The popup stays open and the Anki button still shows **Added to Anki**. |
+| Match the highlights | Select a word with an identifiable Russian translation. Check the popup, then review the saved card. | Both selections in the popup use bold black text on light gray. The card front emphasizes the English selection and its back emphasizes the match in Russian. |
 | Card template update | Update from 0.7.0 with a Read2Translate card that shows literal \n\n. Open Read2Translate settings, then reopen the same card in AnkiDroid. | The answer has one divider between the English and Russian sentences. The literal markers are gone from the existing card. |
 | Save without a match | Translate a sentence that omits the selected word in Russian. Add the card. | Both sentences are present. The Russian sentence has no emphasized text. |
-| Deck removed | Remove the test deck in AnkiDroid. Return to the reader and try to save a new card. | Read2Translate shows a deck error. The card does not appear in a different deck. |
-| Close while saving | Tap **Add to Anki**, then close the popup and translate another selection. | The first save can finish in AnkiDroid. Its status does not appear in the new popup. |
+| Deck removed | Remove the test deck in AnkiDroid. Return to the reader and try to save a new card. | Read2Translate shows a deck error and the popup stays open. The card does not appear in a different deck. |
+| Dismiss during save or countdown | Tap **Add to Anki**, then dismiss the popup by tapping outside or pressing Back. Translate another selection. | The first save can finish in AnkiDroid. Its status and timer do not affect the new popup. |
 
 ## Limits
 

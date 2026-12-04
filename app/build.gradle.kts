@@ -20,8 +20,8 @@ android {
         applicationId = "com.smith.read2translate"
         minSdk = 30
         targetSdk = 36
-        versionCode = 19
-        versionName = "0.7.1"
+        versionCode = 20
+        versionName = "0.7.2"
 
         ndk {
             abiFilters += "arm64-v8a"

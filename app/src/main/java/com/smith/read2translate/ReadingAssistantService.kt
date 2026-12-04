@@ -347,15 +347,15 @@ class ReadingAssistantService : Service() {
         translationScope.launch {
             val result = withContext(Dispatchers.IO) { ankiCards.add(ankiSentenceCard(context, translation)) }
             if (!::overlays.isInitialized || overlays.interaction !== overlay) return@launch
-            val message = when (result) {
-                AnkiSaveResult.ADDED -> R.string.anki_added
+            val error = when (result) {
+                AnkiSaveResult.ADDED -> null
                 AnkiSaveResult.SETUP_REQUIRED -> R.string.anki_setup_required
                 AnkiSaveResult.PERMISSION_REQUIRED -> R.string.anki_permission_required
                 AnkiSaveResult.DECK_MISSING -> R.string.anki_deck_missing
                 AnkiSaveResult.NOTE_TYPE_CHANGED -> R.string.anki_note_type_changed
                 AnkiSaveResult.FAILED -> R.string.anki_save_failed
             }
-            overlay.showAnkiStatus(message, allowSave = result != AnkiSaveResult.ADDED)
+            if (error == null) overlay.showAnkiSaved() else overlay.showAnkiError(error)
         }
     }
 
