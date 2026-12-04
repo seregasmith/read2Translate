@@ -58,6 +58,12 @@ Use **Replace API key** to change the key or plan. Select **None** under **Onlin
 
 When you select either service, the app sends the English sentence to that service over HTTPS. The popup shows the Russian sentence and highlights the selected word or phrase in the English sentence.
 
+## Choose the appearance
+
+In **Settings → Appearance**, choose **S**, **M**, or **L** for the floating **T** button. S is the original size. M uses 1.5 times the diameter of S and L uses twice the diameter of S. The button keeps its saved relative position when you change sizes.
+
+Choose **Light**, **Dark**, or **System** for the settings screen, floating button, and translation popup. **System** is the default and follows Android's dark theme.
+
 ## Start the assistant
 
 1. Open Read2Translate. Select **Open overlay settings** and allow Read2Translate to display over other apps. Return to Read2Translate.

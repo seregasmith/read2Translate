@@ -15,12 +15,15 @@ import android.os.Build
 import android.os.CountDownTimer
 import android.text.Spannable
 import android.text.SpannableString
-import android.text.style.BackgroundColorSpan
+import android.text.TextPaint
+import android.text.style.CharacterStyle
 import android.text.style.StyleSpan
+import android.text.style.UpdateAppearance
 import android.view.Gravity
 import android.view.KeyEvent
 import android.view.MotionEvent
 import android.view.View
+import android.view.ViewGroup
 import android.view.WindowInsets
 import android.widget.Button
 import android.widget.FrameLayout
@@ -30,6 +33,7 @@ import android.widget.TextView
 import android.window.OnBackInvokedCallback
 import android.window.OnBackInvokedDispatcher
 import androidx.annotation.StringRes
+import androidx.core.graphics.ColorUtils
 import com.smith.read2translate.core.PixelRect
 import com.smith.read2translate.core.ReadingContext
 import com.smith.read2translate.core.TextRange
@@ -43,6 +47,7 @@ internal data class SelectedArea(val overlay: PixelRect, val image: PixelRect)
 @SuppressLint("ViewConstructor")
 internal class InteractionOverlay(
     context: Context,
+    private var palette: ReaderPalette,
     private val onReady: () -> Unit,
     private val onSelect: (SelectedArea) -> Unit,
     private val onCancel: () -> Unit,
@@ -68,6 +73,7 @@ internal class InteractionOverlay(
 
     init {
         setWillNotDraw(false)
+        isForceDarkAllowed = false
         isFocusableInTouchMode = true
         isMotionEventSplittingEnabled = false
     }
@@ -175,8 +181,7 @@ internal class InteractionOverlay(
         }
         val scroll = ScrollView(context).apply { addView(text) }
         popup.panel.addView(scroll, LinearLayout.LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
-        showCard(area, popup, translatedView)
-        ankiControls = controls
+        showCard(area, popup, translatedView, controls)
     }
 
     fun updateTranslationHighlights(highlights: List<TextRange>) {
@@ -254,7 +259,12 @@ internal class InteractionOverlay(
         return SpannableString(text).apply {
             ranges.filter { it.isValidFor(text) }.forEach { range ->
                 setSpan(StyleSpan(Typeface.BOLD), range.start, range.endExclusive, Spannable.SPAN_EXCLUSIVE_EXCLUSIVE)
-                setSpan(BackgroundColorSpan(selectionGray), range.start, range.endExclusive, Spannable.SPAN_EXCLUSIVE_EXCLUSIVE)
+                val background = object : CharacterStyle(), UpdateAppearance {
+                    override fun updateDrawState(textPaint: TextPaint) {
+                        textPaint.bgColor = palette.highlight
+                    }
+                }
+                setSpan(background, range.start, range.endExclusive, Spannable.SPAN_EXCLUSIVE_EXCLUSIVE)
             }
         }
     }
@@ -278,14 +288,20 @@ internal class InteractionOverlay(
         requestFocus()
     }
 
-    private fun showCard(area: PixelRect, popup: Popup, translatedView: TextView? = null) {
+    private fun showCard(
+        area: PixelRect,
+        popup: Popup,
+        translatedView: TextView? = null,
+        controls: AnkiControls? = null,
+    ) {
         stopCloseCountdown()
         card?.panel?.let(::removeView)
         selectedArea = area
         card = popup
         translatedSentenceView = translatedView
-        ankiControls = null
+        ankiControls = controls
         border = null
+        stylePopup(popup)
         addView(popup.panel, LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT))
         invalidate()
     }
@@ -411,14 +427,57 @@ internal class InteractionOverlay(
         )
     }
 
+    fun updatePalette(palette: ReaderPalette) {
+        this.palette = palette
+        card?.let(::stylePopup)
+    }
+
+    private fun stylePopup(popup: Popup) {
+        popup.panel.background = GradientDrawable().apply {
+            setColor(palette.surface)
+            setStroke(context.dp(2), palette.text)
+            cornerRadius = context.dp(8).toFloat()
+        }
+        stylePopupView(popup.panel, popup.closeButton)
+    }
+
+    private fun stylePopupView(view: View, closeButton: Button) {
+        when (view) {
+            is Button -> stylePopupButton(view, closeButton)
+            is TextView -> {
+                view.setTextColor(palette.text)
+                view.invalidate()
+            }
+            is ViewGroup -> {
+                for (index in 0 until view.childCount) stylePopupView(view.getChildAt(index), closeButton)
+            }
+        }
+    }
+
+    private fun stylePopupButton(button: Button, closeButton: Button) {
+        button.backgroundTintList = null
+        if (button === ankiControls?.button) {
+            val states = arrayOf(intArrayOf(-android.R.attr.state_enabled), intArrayOf())
+            val colors = ColorStateList(states, intArrayOf(palette.highlight, palette.text))
+            button.background = roundedButton(colors, ColorUtils.setAlphaComponent(palette.surface, 48))
+            button.setTextColor(ColorStateList(states, intArrayOf(palette.secondaryText, palette.surface)))
+        } else {
+            val colors = if (button === closeButton) {
+                ColorStateList(
+                    arrayOf(intArrayOf(android.R.attr.state_activated), intArrayOf()),
+                    intArrayOf(palette.highlight, Color.TRANSPARENT),
+                )
+            } else {
+                ColorStateList.valueOf(Color.TRANSPARENT)
+            }
+            button.background = roundedButton(colors, ColorUtils.setAlphaComponent(palette.text, 32))
+            button.setTextColor(palette.text)
+        }
+    }
+
     private fun contextCard(@StringRes title: Int): Popup {
         val card = LinearLayout(context).apply {
             orientation = LinearLayout.VERTICAL
-            background = GradientDrawable().apply {
-                setColor(Color.WHITE)
-                setStroke(context.dp(2), Color.BLACK)
-                cornerRadius = context.dp(8).toFloat()
-            }
             setPadding(context.dp(16), context.dp(4), context.dp(16), context.dp(16))
             isClickable = true
         }
@@ -430,12 +489,6 @@ internal class InteractionOverlay(
         val close = actionButton(R.string.close, ::onClosePressed).apply {
             contentDescription = context.getString(R.string.close_result)
             minWidth = context.dp(112)
-            val colors = ColorStateList(
-                arrayOf(intArrayOf(android.R.attr.state_activated), intArrayOf()),
-                intArrayOf(selectionGray, Color.TRANSPARENT),
-            )
-            backgroundTintList = null
-            background = roundedButton(colors, 0x20000000)
         }
         header.addView(close)
         card.addView(header, LinearLayout.LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
@@ -443,10 +496,6 @@ internal class InteractionOverlay(
     }
 
     private fun ankiButton(onClick: () -> Unit): Button = actionButton(R.string.anki_add, onClick).apply {
-        val states = arrayOf(intArrayOf(-android.R.attr.state_enabled), intArrayOf())
-        backgroundTintList = null
-        background = roundedButton(ColorStateList(states, intArrayOf(selectionGray, Color.BLACK)), 0x30FFFFFF)
-        setTextColor(ColorStateList(states, intArrayOf(0xFF555555.toInt(), Color.WHITE)))
         accessibilityLiveRegion = View.ACCESSIBILITY_LIVE_REGION_POLITE
         layoutParams = LinearLayout.LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT).apply {
             topMargin = context.dp(12)
@@ -470,7 +519,6 @@ internal class InteractionOverlay(
             text = context.getString(label)
             isAllCaps = false
             minHeight = context.dp(48)
-            setTextColor(Color.BLACK)
             setOnClickListener { onClick() }
         }
 
@@ -478,12 +526,10 @@ internal class InteractionOverlay(
         TextView(context).apply {
             text = value
             textSize = size
-            setTextColor(Color.BLACK)
             if (bold) setTypeface(typeface, Typeface.BOLD)
         }
 
     private companion object {
         const val CLOSE_SECONDS = 3
-        val selectionGray = 0xFFE0E0E0.toInt()
     }
 }

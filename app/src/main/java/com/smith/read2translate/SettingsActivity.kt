@@ -4,7 +4,6 @@ import android.Manifest
 import android.app.Activity
 import android.content.Intent
 import android.content.pm.PackageManager
-import android.graphics.Color as AndroidColor
 import android.media.projection.MediaProjectionConfig
 import android.media.projection.MediaProjectionManager
 import android.os.Build
@@ -16,6 +15,7 @@ import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.annotation.StringRes
+import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
@@ -24,20 +24,25 @@ import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
+import androidx.compose.material3.ColorScheme
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.lightColorScheme
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
+import androidx.core.graphics.drawable.toDrawable
 import androidx.core.net.toUri
 import kotlinx.coroutines.flow.MutableStateFlow
 
@@ -90,15 +95,22 @@ class SettingsActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         requestingProjection = savedInstanceState?.getBoolean("requestingProjection") ?: false
-        enableEdgeToEdge(
-            statusBarStyle = SystemBarStyle.light(AndroidColor.WHITE, AndroidColor.WHITE),
-            navigationBarStyle = SystemBarStyle.light(AndroidColor.WHITE, AndroidColor.WHITE),
-        )
+        val appearanceSettings = AppearanceSettings(applicationContext)
+        val initialAppearance = appearanceSettings.read()
+        applyWindowTheme(initialAppearance.theme.isDark(resources.configuration.isNightMode()))
         refreshPermissions()
         setContent {
             val status by AssistantStatus.current.collectAsState()
-            MaterialTheme(colorScheme = lightColorScheme(primary = Color(0xFF202020))) {
-                Surface(Modifier.fillMaxSize(), color = Color.White) {
+            var appearance by remember { mutableStateOf(initialAppearance) }
+            val dark = appearance.theme.isDark(isSystemInDarkTheme())
+            val colors = remember(dark) { appearanceColorScheme(dark) }
+
+            LaunchedEffect(dark) {
+                applyWindowTheme(dark)
+            }
+
+            MaterialTheme(colorScheme = colors) {
+                Surface(Modifier.fillMaxSize(), color = colors.surface) {
                     Column(
                         Modifier.safeDrawingPadding().verticalScroll(rememberScrollState()).padding(24.dp),
                         verticalArrangement = Arrangement.spacedBy(16.dp),
@@ -137,6 +149,10 @@ class SettingsActivity : ComponentActivity() {
                             }
                         }
                         Text(stringResource(R.string.reading_info), style = MaterialTheme.typography.bodyMedium)
+                        AppearanceControls(appearance) { updated ->
+                            appearanceSettings.save(updated)
+                            appearance = updated
+                        }
                         TranslationSettings()
                         AnkiSettings(resumeCount)
                     }
@@ -154,6 +170,13 @@ class SettingsActivity : ComponentActivity() {
     override fun onSaveInstanceState(outState: Bundle) {
         outState.putBoolean("requestingProjection", requestingProjection)
         super.onSaveInstanceState(outState)
+    }
+
+    private fun applyWindowTheme(dark: Boolean) {
+        val surface = ReaderPalette.forTheme(dark).surface
+        val systemBars = if (dark) SystemBarStyle.dark(surface) else SystemBarStyle.light(surface, surface)
+        enableEdgeToEdge(statusBarStyle = systemBars, navigationBarStyle = systemBars)
+        window.setBackgroundDrawable(surface.toDrawable())
     }
 
     private fun refreshPermissions() {
@@ -189,4 +212,33 @@ class SettingsActivity : ComponentActivity() {
             AssistantStatus.stopped(R.string.projection_error)
         }
     }
+}
+
+private fun appearanceColorScheme(dark: Boolean): ColorScheme {
+    val palette = ReaderPalette.forTheme(dark)
+    val base = if (dark) darkColorScheme() else lightColorScheme()
+    val surface = Color(palette.surface)
+    val text = Color(palette.text)
+    val highlight = Color(palette.highlight)
+    val secondaryText = Color(palette.secondaryText)
+    return base.copy(
+        primary = text,
+        onPrimary = surface,
+        primaryContainer = highlight,
+        onPrimaryContainer = text,
+        secondary = secondaryText,
+        onSecondary = surface,
+        secondaryContainer = highlight,
+        onSecondaryContainer = text,
+        surface = surface,
+        onSurface = text,
+        onSurfaceVariant = secondaryText,
+        background = surface,
+        onBackground = text,
+        outline = secondaryText,
+        outlineVariant = highlight,
+        surfaceTint = Color.Transparent,
+        surfaceContainer = highlight,
+        surfaceContainerHigh = highlight,
+    )
 }

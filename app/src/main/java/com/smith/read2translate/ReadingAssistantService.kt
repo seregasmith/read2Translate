@@ -11,6 +11,7 @@ import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
+import android.content.SharedPreferences
 import android.content.pm.ServiceInfo
 import android.content.res.Configuration
 import android.graphics.Bitmap
@@ -67,6 +68,11 @@ class ReadingAssistantService : Service() {
     private lateinit var appOps: AppOpsManager
     private lateinit var providers: TranslationProviderSettings
     private lateinit var ankiCards: AnkiDroidCards
+    private lateinit var appearanceSettings: AppearanceSettings
+
+    private val appearanceListener = SharedPreferences.OnSharedPreferenceChangeListener { _, _ ->
+        updateAppearance(resources.configuration)
+    }
 
     private val prepareTimeout = Runnable { restoreButton(R.string.capture_error) }
     private val requestFrame = Runnable { captureFrame() }
@@ -116,6 +122,8 @@ class ReadingAssistantService : Service() {
         appOps = getSystemService(AppOpsManager::class.java)
         providers = TranslationProviderSettings(this)
         ankiCards = AnkiDroidCards(applicationContext)
+        appearanceSettings = AppearanceSettings(applicationContext)
+        appearanceSettings.register(appearanceListener)
         displays.registerDisplayListener(displayListener, main)
         appOps.startWatchingMode(AppOpsManager.OPSTR_SYSTEM_ALERT_WINDOW, packageName, permissionWatcher)
         val filter = IntentFilter(Intent.ACTION_SCREEN_OFF)
@@ -141,10 +149,12 @@ class ReadingAssistantService : Service() {
     override fun onConfigurationChanged(newConfig: Configuration) {
         super.onConfigurationChanged(newConfig)
         updateDisplay()
+        updateAppearance(newConfig)
     }
 
     override fun onDestroy() {
         val wasActive = AssistantStatus.current.value.phase != AssistantPhase.STOPPED
+        appearanceSettings.unregister(appearanceListener)
         releaseSession()
         translationScope.cancel()
         CoroutineScope(Dispatchers.IO).launch { LocalTranslationRuntime.release() }
@@ -165,7 +175,7 @@ class ReadingAssistantService : Service() {
                 foreground = true
                 val manager = getSystemService(MediaProjectionManager::class.java)
                 val defaultDisplay = checkNotNull(displays.getDisplay(Display.DEFAULT_DISPLAY))
-                overlays = OverlayController(this, defaultDisplay, ::beginOperation)
+                overlays = OverlayController(this, defaultDisplay, appearanceSettings.read(), ::beginOperation)
                 val display = readDisplaySpec()
                 val projection = checkNotNull(manager.getMediaProjection(Activity.RESULT_OK, consent))
                 val source = ProjectionCapture(
@@ -437,6 +447,15 @@ class ReadingAssistantService : Service() {
     private fun readDisplaySpec(): DisplaySpec {
         val display = checkNotNull(displays.getDisplay(Display.DEFAULT_DISPLAY))
         return overlays.displaySpec(display.rotation)
+    }
+
+    private fun updateAppearance(configuration: Configuration) {
+        if (phase == Phase.INACTIVE) return
+        try {
+            overlays.updateAppearance(appearanceSettings.read(), configuration.isNightMode())
+        } catch (_: RuntimeException) {
+            endSession(if (Settings.canDrawOverlays(this)) R.string.projection_ended else R.string.overlay_required)
+        }
     }
 
     private fun updateDisplay() {

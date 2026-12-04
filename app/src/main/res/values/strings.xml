@@ -17,6 +17,15 @@
     <string name="full_display_required">Share the entire screen to use the assistant.</string>
     <string name="capture_error">The assistant could not capture the screen. Tap T to try again.</string>
     <string name="reading_info">Drag a rectangle and lift your finger to select English text.</string>
+    <string name="appearance_settings">Appearance</string>
+    <string name="floating_button_size">Floating button size</string>
+    <string name="button_size_small">S</string>
+    <string name="button_size_medium">M</string>
+    <string name="button_size_large">L</string>
+    <string name="theme_setting">Theme</string>
+    <string name="theme_light">Light</string>
+    <string name="theme_dark">Dark</string>
+    <string name="theme_system">System</string>
     <string name="translation_settings">DeepL translation</string>
     <string name="online_translator">Online translator</string>
     <string name="offline_translator">Offline translator</string>
