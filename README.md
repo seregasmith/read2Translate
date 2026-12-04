@@ -67,6 +67,16 @@ When you select either service, the app sends the English sentence to that servi
 5. Tap **Close** or tap outside the popup. Use a new touch to interact with the reader.
 6. Select **Stop assistant** in Read2Translate or in its notification. On Android 13 and later, **Allow stop notification** makes the notification available if you grant permission.
 
+## Save cards to Anki
+
+1. Install and open AnkiDroid. Create a regular deck or use an existing deck.
+2. In Read2Translate settings, find **Anki**. Select **Allow AnkiDroid access**, then **Choose Anki deck**.
+3. Translate a selection in your reader. Tap **Add to Anki** and wait for **Added to Anki**.
+
+The card front contains the English sentence with the selected text in bold. The back shows the Russian sentence and uses bold for any match shown in the popup. The first save creates a **Read2Translate Sentence** note type. AnkiDroid stores the card locally and can sync it to AnkiWeb. [AnkiDroid API](https://github.com/ankidroid/Anki-Android/wiki/AnkiDroid-API) · [AnkiDroid sync guide](https://docs.ankidroid.org/manual.html#via-cloud-sync)
+
+If an existing Read2Translate card shows literal \n\n markers, open Read2Translate settings once with AnkiDroid access enabled. Then reopen the card in AnkiDroid to use the repaired template.
+
 ## Modules
 
 - `:app` contains the Compose settings screen, the foreground service, the capture code, the bundled OCR engine, the local translation engine, the online translation adapters, and the Android View overlays.
@@ -78,11 +88,11 @@ The assistant uses one MediaProjection session and one virtual display for each 
 
 The app starts recognition when the captured frame is ready. It uses the bundled ML Kit Latin model on the device. It includes a word when the rectangle covers at least half of its OCR box. It accepts consecutive words in one sentence from one OCR block. The popup uses the exact character range of the selected occurrence.
 
-The app keeps frames, recognized text, and translations in memory for the active operation. It saves the button position, online and offline provider settings, the installed model, and API configuration. Android Keystore protects the encryption key used to store the DeepL API key.
+The app keeps frames, recognized text, and translations in memory for the active operation. It saves the button position, online and offline provider settings, the installed models, the selected Anki deck, and API configuration. Android Keystore protects the encryption key used to store the DeepL API key.
 
-Both offline models process the recognized text and translation on the device.
+All offline models process the recognized text and translation on the device.
 
-When it tries **DeepL** with a saved API key, the app sends the selected English text and its sentence to DeepL over HTTPS. The sentence also supplies context for the target translation. Screenshots stay on the device. DeepL handles the request under its own [privacy policy](https://www.deepl.com/en/privacy). Anki integration is outside this milestone.
+When it tries **DeepL** with a saved API key, the app sends the selected English text and its sentence to DeepL over HTTPS. The sentence also supplies context for the target translation. Screenshots stay on the device. DeepL handles the request under its own [privacy policy](https://www.deepl.com/en/privacy).
 
 ML Kit runs recognition on the device. Its SDK can collect performance and usage metrics. See [ML Kit privacy terms](https://developers.google.com/ml-kit/terms).
 

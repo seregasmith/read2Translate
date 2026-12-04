@@ -45,11 +45,14 @@ internal class InteractionOverlay(
     private val onSelect: (SelectedArea) -> Unit,
     private val onCancel: () -> Unit,
 ) : FrameLayout(context) {
+    private data class AnkiControls(val button: Button, val message: TextView)
+
     private val paint = Paint(Paint.ANTI_ALIAS_FLAG)
     private val frameBounds = Rect()
     private var frame: Bitmap? = null
     private var card: View? = null
     private var translatedSentenceView: TextView? = null
+    private var ankiControls: AnkiControls? = null
     private var selectedArea: PixelRect? = null
     private var safeInsets: WindowInsets? = null
     private var backCallback: OnBackInvokedCallback? = null
@@ -128,6 +131,8 @@ internal class InteractionOverlay(
         translation: Translation? = null,
         @StringRes message: Int? = null,
         onRetry: (() -> Unit)? = null,
+        onAddToAnki: (() -> Unit)? = null,
+        waitingForHighlights: Boolean = false,
     ) {
         val panel = contextCard(if (translation == null) R.string.recognized_text else R.string.translation_result)
         val sentence = highlightedText(result.sentence, listOf(result.target))
@@ -146,14 +151,37 @@ internal class InteractionOverlay(
             text.addView(textView(context.getString(it), 14f).apply { setPadding(0, context.dp(12), 0, 0) })
         }
         if (onRetry != null) text.addView(actionButton(R.string.translation_retry, onRetry))
+        val controls = onAddToAnki?.let { add ->
+            val button = actionButton(R.string.anki_add) {
+                showAnkiStatus(R.string.anki_adding, allowSave = false)
+                add()
+            }.apply { isEnabled = !waitingForHighlights }
+            val feedback = textView("", 14f).apply {
+                visibility = View.GONE
+                accessibilityLiveRegion = View.ACCESSIBILITY_LIVE_REGION_POLITE
+            }
+            text.addView(button)
+            text.addView(feedback)
+            AnkiControls(button, feedback)
+        }
         val scroll = ScrollView(context).apply { addView(text) }
         panel.addView(scroll, LinearLayout.LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
         showCard(area, panel, translatedView)
+        ankiControls = controls
     }
 
     fun updateTranslationHighlights(highlights: List<TextRange>) {
-        translatedSentenceView?.let { view ->
+        if (highlights.isNotEmpty()) translatedSentenceView?.let { view ->
             view.text = highlightedText(view.text.toString(), highlights, highContrast = true)
+        }
+        ankiControls?.button?.isEnabled = true
+    }
+
+    fun showAnkiStatus(@StringRes message: Int, allowSave: Boolean) {
+        ankiControls?.let { controls ->
+            controls.button.isEnabled = allowSave
+            controls.message.setText(message)
+            controls.message.visibility = View.VISIBLE
         }
     }
 
@@ -187,6 +215,7 @@ internal class InteractionOverlay(
         card?.let(::removeView)
         card = null
         translatedSentenceView = null
+        ankiControls = null
         selectedArea = null
         dismissOnUp = false
         requestFocus()
@@ -197,6 +226,7 @@ internal class InteractionOverlay(
         selectedArea = area
         card = panel
         translatedSentenceView = translatedView
+        ankiControls = null
         border = null
         addView(panel, LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT))
         invalidate()

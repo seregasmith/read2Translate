@@ -89,4 +89,21 @@
     <string name="select_again">Select again</string>
     <string name="close_result">Close reading result</string>
     <string name="close">Close</string>
+    <string name="anki_settings">Anki</string>
+    <string name="anki_install">Install and open AnkiDroid to save flashcards.</string>
+    <string name="anki_allow">Allow AnkiDroid access</string>
+    <string name="anki_permission_denied">To save cards, allow AnkiDroid access for Read2Translate in Android settings.</string>
+    <string name="anki_open_permissions">Open app settings</string>
+    <string name="anki_collection_unavailable">Open AnkiDroid and finish its setup, then return here.</string>
+    <string name="anki_no_decks">Create a regular deck in AnkiDroid, then return here.</string>
+    <string name="anki_choose_deck">Choose Anki deck</string>
+    <string name="anki_selected_deck">Deck · %1$s</string>
+    <string name="anki_add">Add to Anki</string>
+    <string name="anki_adding">Adding to Anki…</string>
+    <string name="anki_added">Added to Anki</string>
+    <string name="anki_setup_required">Set up Anki in Read2Translate settings.</string>
+    <string name="anki_permission_required">Grant AnkiDroid access in Read2Translate settings.</string>
+    <string name="anki_deck_missing">The Anki deck is unavailable. Choose a deck in Read2Translate settings.</string>
+    <string name="anki_note_type_changed">The Read2Translate Sentence note type changed. Restore it or rename it in AnkiDroid, then try again.</string>
+    <string name="anki_save_failed">Could not save the card. Open AnkiDroid and check that its collection is ready.</string>
 </resources>

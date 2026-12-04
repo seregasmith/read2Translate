@@ -30,7 +30,9 @@ import com.smith.read2translate.core.PixelRect
 import com.smith.read2translate.core.ReadingContext
 import com.smith.read2translate.core.RecognizedBlock
 import com.smith.read2translate.core.TextSelection
+import com.smith.read2translate.core.Translation
 import com.smith.read2translate.core.TranslationProvider
+import com.smith.read2translate.core.ankiSentenceCard
 import com.smith.read2translate.core.resolveSelection
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -64,6 +66,7 @@ class ReadingAssistantService : Service() {
     private lateinit var displays: DisplayManager
     private lateinit var appOps: AppOpsManager
     private lateinit var providers: TranslationProviderSettings
+    private lateinit var ankiCards: AnkiDroidCards
 
     private val prepareTimeout = Runnable { restoreButton(R.string.capture_error) }
     private val requestFrame = Runnable { captureFrame() }
@@ -112,6 +115,7 @@ class ReadingAssistantService : Service() {
         displays = getSystemService(DisplayManager::class.java)
         appOps = getSystemService(AppOpsManager::class.java)
         providers = TranslationProviderSettings(this)
+        ankiCards = AnkiDroidCards(applicationContext)
         displays.registerDisplayListener(displayListener, main)
         appOps.startWatchingMode(AppOpsManager.OPSTR_SYSTEM_ALERT_WINDOW, packageName, permissionWatcher)
         val filter = IntentFilter(Intent.ACTION_SCREEN_OFF)
@@ -318,11 +322,40 @@ class ReadingAssistantService : Service() {
 
             ensureActive()
             phase = Phase.RESULT
-            overlay.showResult(area, context, translation = prepared.translation)
-            val findHighlights = prepared.findHighlights ?: return@launch
-            val highlights = findHighlights()
-            ensureActive()
-            if (highlights.isNotEmpty()) overlay.updateTranslationHighlights(highlights)
+            var translation = prepared.translation
+            val findHighlights = prepared.findHighlights
+            val addToAnki: (() -> Unit)? = ankiCards.selectedDeckId?.let {
+                { saveToAnki(overlay, context, translation) }
+            }
+            overlay.showResult(
+                area,
+                context,
+                translation = translation,
+                onAddToAnki = addToAnki,
+                waitingForHighlights = findHighlights != null,
+            )
+            if (findHighlights != null) {
+                val highlights = findHighlights()
+                ensureActive()
+                translation = translation.copy(highlights = highlights)
+                overlay.updateTranslationHighlights(highlights)
+            }
+        }
+    }
+
+    private fun saveToAnki(overlay: InteractionOverlay, context: ReadingContext, translation: Translation) {
+        translationScope.launch {
+            val result = withContext(Dispatchers.IO) { ankiCards.add(ankiSentenceCard(context, translation)) }
+            if (!::overlays.isInitialized || overlays.interaction !== overlay) return@launch
+            val message = when (result) {
+                AnkiSaveResult.ADDED -> R.string.anki_added
+                AnkiSaveResult.SETUP_REQUIRED -> R.string.anki_setup_required
+                AnkiSaveResult.PERMISSION_REQUIRED -> R.string.anki_permission_required
+                AnkiSaveResult.DECK_MISSING -> R.string.anki_deck_missing
+                AnkiSaveResult.NOTE_TYPE_CHANGED -> R.string.anki_note_type_changed
+                AnkiSaveResult.FAILED -> R.string.anki_save_failed
+            }
+            overlay.showAnkiStatus(message, allowSave = result != AnkiSaveResult.ADDED)
         }
     }
 

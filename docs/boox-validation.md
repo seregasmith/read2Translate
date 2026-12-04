@@ -54,6 +54,18 @@ Use this procedure on an ONYX BOOX Tab Ultra C. Record the firmware version, And
 
 On Android 14 or later, repeat consent, rotation, and multiple captures in one session. Also stop screen sharing with the system capture control if the device supplies one. On Android 13 or later, deny notification permission and verify that **Stop assistant** still works in Read2Translate.
 
+
+## Check Anki export
+
+| Check | Action | Expected result |
+|---|---|---|
+| Set up | Open AnkiDroid and create a test deck. In Read2Translate, deny access once, then grant it and choose the test deck. | Settings can request access, then lists regular AnkiDroid decks. The deck selection persists after a restart. |
+| Save in airplane mode | Select an installed offline translator. Open NeoReader, translate a selection, and tap **Add to Anki** twice in quick succession. | The popup stays open and shows **Added to Anki**. One card appears in the selected deck. The front emphasizes the selected English text. The back contains the Russian sentence and any match shown in the popup. |
+| Card template update | Update from 0.7.0 with a Read2Translate card that shows literal \n\n. Open Read2Translate settings, then reopen the same card in AnkiDroid. | The answer has one divider between the English and Russian sentences. The literal markers are gone from the existing card. |
+| Save without a match | Translate a sentence that omits the selected word in Russian. Add the card. | Both sentences are present. The Russian sentence has no emphasized text. |
+| Deck removed | Remove the test deck in AnkiDroid. Return to the reader and try to save a new card. | Read2Translate shows a deck error. The card does not appear in a different deck. |
+| Close while saving | Tap **Add to Anki**, then close the popup and translate another selection. | The first save can finish in AnkiDroid. Its status does not appear in the new popup. |
+
 ## Limits
 
 - OPUS-MT requires a one-time download of about 70 MB. Its alignment can miss a translation or identify an incorrect match. Use the English selection to check the context.

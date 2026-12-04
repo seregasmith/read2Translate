@@ -31,6 +31,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
@@ -56,6 +57,7 @@ class SettingsActivity : ComponentActivity() {
     private var canShowOverlay by mutableStateOf(false)
     private var canShowNotification by mutableStateOf(true)
     private var requestingProjection by mutableStateOf(false)
+    private var resumeCount by mutableIntStateOf(0)
 
     private val manageOverlay = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) {
         refreshPermissions()
@@ -136,6 +138,7 @@ class SettingsActivity : ComponentActivity() {
                         }
                         Text(stringResource(R.string.reading_info), style = MaterialTheme.typography.bodyMedium)
                         TranslationSettings()
+                        AnkiSettings(resumeCount)
                     }
                 }
             }
@@ -145,6 +148,7 @@ class SettingsActivity : ComponentActivity() {
     override fun onResume() {
         super.onResume()
         refreshPermissions()
+        resumeCount++
     }
 
     override fun onSaveInstanceState(outState: Bundle) {
